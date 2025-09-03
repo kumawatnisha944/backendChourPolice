@@ -1,4 +1,3 @@
-// server/server.js
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -11,10 +10,8 @@ const ROLES = ['chour', 'police', 'rani', 'raja'];
 const app = express();
 app.use(cors());
 
-// ✅ Serve front-end files from client folder
+// ✅ Serve front-end files
 app.use(express.static(path.join(__dirname, '../client')));
-
-// Optional: default route
 app.get('/', (_req, res) => res.sendFile(path.join(__dirname, '../client/index.html')));
 
 const server = http.createServer(app);
@@ -30,7 +27,7 @@ function createRoom(code) {
     round: 0,
     scores: new Map(),
     assigned: [],
-    status: 'lobby'
+    history: [],
   });
 }
 
@@ -80,21 +77,24 @@ io.on('connection', (socket) => {
       return;
     }
 
-    if (room.round >= 10) {
-      io.to(currentRoom).emit('errorMsg', 'Game already has 10 rounds.');
+    if (room.round >= 7) {
+      io.to(currentRoom).emit('errorMsg', 'Game already has 7 rounds.');
       return;
     }
 
     room.round += 1;
     room.assigned = shuffleRoles();
+    room.history.push([...room.assigned]);
 
     room.players.forEach((p, idx) => {
-      io.to(p.id).emit('yourRole', { role: room.assigned[idx] });
+      io.to(p.id).emit('yourRole', { role: room.assigned[idx], index: idx });
     });
 
+    const policeIndex = room.assigned.indexOf('police');
     io.to(currentRoom).emit('roundStart', {
       round: room.round,
-      players: room.players.map(p => p.name)
+      players: room.players.map(p => p.name),
+      policeIndex
     });
   });
 
@@ -128,10 +128,14 @@ io.on('connection', (socket) => {
       totals
     });
 
-    if (room.round >= 10) {
+    if (room.round >= 7) {
       const max = Math.max(...totals.map(t => t.score));
       const winner = totals.find(t => t.score === max);
-      io.to(currentRoom).emit('gameOver', { winner, totals });
+      io.to(currentRoom).emit('gameOver', {
+        winner,
+        totals,
+        history: room.history
+      });
     }
   });
 
@@ -143,6 +147,7 @@ io.on('connection', (socket) => {
     room.round = 0;
     room.assigned = [];
     room.scores = new Map(room.players.map(p => [p.name, 0]));
+    room.history = [];
     io.to(currentRoom).emit('gameReset');
   });
 
